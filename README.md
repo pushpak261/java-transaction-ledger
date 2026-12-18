@@ -74,3 +74,7 @@ The repository includes 12 dependency-free Java tests. They were run against the
 This is a single-process in-memory model, not a production financial system. Account-opening balances are simulation inputs, and the in-memory journal only records subsequent transfers. The lock is not a distributed transaction mechanism; process crashes lose state. It does not provide persistence, authentication, settlements, FX, real payment processing, compliance controls or a security certification.
 
 The next iteration would use a transactional database, unique idempotency constraints, durable journal entries and integration tests with real database concurrency.
+
+## Spring Boot extension
+
+See [the transactional REST API](spring-api/README.md) for a separate JDBC/H2 implementation, database locking, idempotency and integration tests. It is still a local educational simulation, not a real payment service.
