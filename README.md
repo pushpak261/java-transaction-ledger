@@ -1,5 +1,7 @@
 # PayStream
 
+[Try the interactive browser demo](https://pushpak261.github.io/pushpak261/#paystream) — a simplified client-side simulation with fictional data; the real backend runs locally.
+
 **Event-driven payment simulator built with Java 21, Spring Boot, PostgreSQL and Apache Kafka**
 
 PayStream handles retries in two places. If a client resends a transfer after a timeout, the API returns the original receipt. If Kafka delivers the same event twice, the consumer records a single activity entry.
