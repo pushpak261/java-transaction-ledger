@@ -1,8 +1,8 @@
 # Java Transaction Ledger
 
-A dependency-free Java 21 **educational transaction ledger** that models transfers between accounts, balanced journal entries, idempotent requests and concurrent balance updates.
+Alice sends Bob ₹12.50. The transfer goes through, but the response never reaches her client. What should happen when it retries?
 
-This is an independent, AI-assisted portfolio reference implementation for studying backend engineering concepts. It does not connect to any bank, payment network, real account or financial service.
+In this Java 21 simulation, the same request and idempotency key return the original receipt. Changing the amount while reusing the key raises a conflict. The demo below lets you check the balances and journal after both calls.
 
 [Java 21 checks](https://github.com/pushpak261/java-transaction-ledger/actions/workflows/ci.yml) · [Spring Boot API](spring-api/README.md) · [Journal replay](src/main/java/dev/portfolio/ledger/JournalAudit.java) · [Tests](src/test/java/dev/portfolio/ledger/LedgerTest.java)
 
@@ -77,12 +77,10 @@ Run the domain suite with `bash scripts/test.sh` or review the linked CI runs.
 - `.github/workflows/ci.yml` — Java 21 CI definition.
 - `docs/design-notes.md` — engineering trade-offs, production gaps and follow-up exercises.
 
-## Important limitations
+## Where the lock stops helping
 
-This is a single-process in-memory model, not a production financial system. Account-opening balances are simulation inputs, and the in-memory journal only records subsequent transfers. The lock is not a distributed transaction mechanism; process crashes lose state. It does not provide persistence, authentication, settlements, FX, real payment processing, compliance controls or a security certification.
+The in-memory ledger uses one lock for all accounts. Even transfers between unrelated accounts wait for each other. Restarting the process loses the balances, journal and retry keys. The journal starts after account creation, so replay needs the opening balances as input.
 
-The separate Spring API demonstrates database transactions. The replay verifier applies to the in-memory ledger only.
+The [Spring Boot API](spring-api/README.md) explores the same problem with JDBC transactions and row locks in H2. Both versions use simulated accounts. The journal replay check applies to the in-memory version.
 
-## Spring Boot extension
-
-See [the transactional REST API](spring-api/README.md) for a separate JDBC/H2 implementation, database locking, idempotency and integration tests. It is still a local educational simulation, not a real payment service.
+This educational project was developed with AI assistance.
