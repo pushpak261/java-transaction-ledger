@@ -29,7 +29,17 @@ Repeat the POST exactly to receive the same receipt. Reuse the key with a change
 - A primary key enforces unique idempotency keys. A database row lock serializes transfer writes; validation and replay checks happen under that lock.
 - The transaction rolls back on runtime exceptions, so account, receipt and journal writes commit together.
 - Foreign keys and check constraints protect elementary invariants. The paired journal is balanced by service logic.
-- Eight JUnit/Spring integration tests cover HTTP, replay, rejection, overflow and concurrent requests using H2. CI runs them on Java 21.
+- [Integration tests](src/test/java/dev/portfolio/ledger/api/LedgerIntegrationTest.java) cover HTTP responses, retries, overflow, concurrency and rollback using H2.
+
+## What if the last write fails?
+
+The [transfer service](src/main/java/dev/portfolio/ledger/api/TransferService.java) updates both balances, saves the receipt and writes the debit before inserting the credit. The rollback test temporarily adds an H2 check constraint that rejects the final credit of 375 paise. It checks both opening balances, an empty receipt table and an empty journal before removing the constraint.
+
+The test then sends the same request twice with the original key. Alice ends with 9,625 paise and Bob with 2,875. The journal contains one debit and one credit. Run just this case from the repository root with:
+
+```sh
+mvn -f spring-api/pom.xml -Dtest=LedgerIntegrationTest#rejectedCreditRollsBackBothBalancesReceiptAndDebit test
+```
 
 ## Scope and trade-offs
 
