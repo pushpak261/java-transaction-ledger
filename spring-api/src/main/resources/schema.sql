@@ -1,5 +1,3 @@
-CREATE TABLE ledger_mutex (id INT PRIMARY KEY);
-INSERT INTO ledger_mutex VALUES (1);
 CREATE TABLE accounts (
   account_id VARCHAR(64) PRIMARY KEY,
   balance_minor BIGINT NOT NULL CHECK (balance_minor >= 0)

@@ -27,6 +27,10 @@ The relay may publish a transfer ID again. The consumer locks that receipt and i
 
 Use `mvn -f spring-api/pom.xml test` for the Spring suite. The [Compose walkthrough](spring-api/README.md#postgresql-and-kafka) runs the API against local containers.
 
+## Can two transfers run at once?
+
+The Spring API locks only the two participating accounts in a consistent order. The [concurrency test](spring-api/src/test/java/dev/portfolio/ledger/api/LedgerIntegrationTest.java) keeps one payment transaction open and verifies that an unrelated pair can finish before the first commits. [Read about the locking and retry rules](spring-api/README.md#reproducing-the-concurrency-checks).
+
 ## Standalone Java model
 
 Alice sends Bob ₹12.50. The transfer goes through, but the response never reaches her client. What should happen when it retries?

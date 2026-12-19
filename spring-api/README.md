@@ -62,7 +62,14 @@ WHERE transfer_id = '<replace-with-transfer-uuid>' AND state = 'DEAD';
 ## Design decisions
 
 - Integer minor units avoid floating-point rounding.
-- A primary key enforces unique idempotency keys. A database row lock serializes transfer writes; validation and replay checks happen under that lock.
+- Each transfer locks its two account rows in ascending Java string order with `SELECT ... FOR UPDATE`. Both directions take the same locks in the same order. Transfers with no shared accounts can proceed independently.
+- A receipt lookup before locking handles retries. A second lookup after locking catches a retry that waited for a concurrent commit under READ COMMITTED. If unrelated pairs race on the same key, the unique receipt constraint rejects the loser. HTTP 409 rolls back that transaction.
+
+### Reproducing the concurrency checks
+
+[LedgerIntegrationTest](src/test/java/dev/portfolio/ledger/api/LedgerIntegrationTest.java) holds Alice's transfer to Bob open and requires Carol's transfer to Dan to commit before releasing it. Another test runs 40 transfers in opposite directions, then checks both balances and 80 journal rows. A third races unrelated transfers on one key and checks for one success, one conflict and one event.
+
+The [CI workflow](../.github/workflows/spring-api-ci.yml) runs the same integration suite against H2 and a fresh PostgreSQL database, isolated from the Kafka smoke test. These checks establish concurrency behavior without measuring throughput. Upgrading the demo requires stopping the old writer first. An unused legacy mutex table can remain in an existing volume.
 - The transaction rolls back on runtime exceptions, so account, receipt and journal writes commit together.
 - Foreign keys and check constraints protect elementary invariants. The paired journal is balanced by service logic.
 - [Integration tests](src/test/java/dev/portfolio/ledger/api/LedgerIntegrationTest.java) cover HTTP responses, retries, overflow, concurrency and rollback using H2.
@@ -79,4 +86,4 @@ mvn -f spring-api/pom.xml -Dtest=LedgerIntegrationTest#rejectedCreditRollsBackBo
 
 ## Scope and trade-offs
 
-The default H2 database resets on shutdown. PostgreSQL uses a named volume. Kafka uses a single local container with disposable storage. Use stop and start to retain the container. Removing it can lose unconsumed messages, and replaying old IDs against a fresh database can stall the consumer. This example assumes one relay worker and a shared database. It serializes transfer writes and has no automated schema migrations, broker redundancy, authentication or external payment integration. Keep it local and use simulated funds only.
+The default H2 database resets on shutdown. PostgreSQL uses a named volume. Kafka uses a single local container with disposable storage. Use stop and start to retain the container. Removing it can lose unconsumed messages, and replaying old IDs against a fresh database can stall the consumer. This example assumes one relay worker and a shared database. It has no automated schema migrations, broker redundancy, authentication or external payment integration. Keep it local and use simulated funds only.

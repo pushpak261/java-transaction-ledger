@@ -24,12 +24,15 @@ class LedgerIntegrationTest {
     @Autowired EventRelay relay;
     @Autowired ActivityProjection projection;
 
+    @Autowired org.springframework.transaction.support.TransactionTemplate transactions;
+
     @BeforeEach
     void reset() {
         db.update("DELETE FROM transfer_activity");
         db.update("DELETE FROM transfer_outbox");
         db.update("DELETE FROM journal_entries");
         db.update("DELETE FROM transfers");
+        db.update("DELETE FROM accounts WHERE account_id IN ('carol', 'dan')");
         db.update("UPDATE accounts SET balance_minor = 10000 WHERE account_id = 'alice'");
         db.update("UPDATE accounts SET balance_minor = 2500 WHERE account_id = 'bob'");
     }
@@ -164,6 +167,74 @@ class LedgerIntegrationTest {
         assertThrows(ResponseStatusException.class, () -> service.transfer("overflow", request(1)));
         assertEquals(10000L, service.balance("alice"));
         assertJournal(0);
+    }
+
+    @Test
+    void unrelatedAccountsCanCommitWhileFirstTransferIsOpen() throws Exception {
+        db.update("INSERT INTO accounts VALUES ('carol', 500), ('dan', 0)");
+        var posted = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var held = pool.submit(() -> transactions.executeWithoutResult(status -> {
+                service.transfer("held", request(125));
+                posted.countDown();
+                try {
+                    assertTrue(release.await(15, TimeUnit.SECONDS));
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new AssertionError(e);
+                }
+            }));
+            try {
+                assertTrue(posted.await(5, TimeUnit.SECONDS));
+                var other = pool.submit(() -> service.transfer("other",
+                        new TransferService.Request("carol", "dan", 200L)));
+                assertEquals(200L, other.get(5, TimeUnit.SECONDS).amountMinor());
+                assertEquals(300L, service.balance("carol"));
+                assertEquals(200L, service.balance("dan"));
+            } finally {
+                release.countDown();
+            }
+            held.get(5, TimeUnit.SECONDS);
+        }
+        assertJournal(4);
+    }
+
+    @Test
+    void oppositeDirectionsConserveFunds() throws Exception {
+        try (var pool = Executors.newFixedThreadPool(6)) {
+            var tasks = IntStream.range(0, 40).<Callable<TransferService.Receipt>>mapToObj(i ->
+                    () -> service.transfer("pair-" + i, i % 2 == 0 ? request(10)
+                            : new TransferService.Request("bob", "alice", 10L))).toList();
+            for (var f : pool.invokeAll(tasks, 30, TimeUnit.SECONDS)) f.get();
+        }
+        assertEquals(10000L, service.balance("alice"));
+        assertEquals(2500L, service.balance("bob"));
+        assertJournal(80);
+    }
+
+    @Test
+    void competingAccountPairsCannotShareAKey() throws Exception {
+        db.update("INSERT INTO accounts VALUES ('carol', 500), ('dan', 0)");
+        var start = new CyclicBarrier(2);
+        var requests = java.util.List.of(request(100), new TransferService.Request("carol", "dan", 100L));
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var tasks = requests.stream().<Callable<Integer>>map(req -> () -> {
+                start.await(5, TimeUnit.SECONDS);
+                try {
+                    service.transfer("shared", req);
+                    return 200;
+                } catch (ResponseStatusException ex) {
+                    return ex.getStatusCode().value();
+                }
+            }).toList();
+            var results = pool.invokeAll(tasks, 20, TimeUnit.SECONDS);
+            assertEquals(java.util.Set.of(200, 409), java.util.Set.of(results.get(0).get(), results.get(1).get()));
+        }
+        assertEquals(10400L, service.balance("alice") + service.balance("carol"));
+        assertEquals(2600L, service.balance("bob") + service.balance("dan"));
+        assertJournal(2);
+        assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM transfer_outbox", Integer.class).intValue());
     }
 
     @Test

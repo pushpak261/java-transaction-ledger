@@ -35,6 +35,10 @@ jobs:
           export LEDGER_DB_PASSWORD="$(openssl rand -hex 24)"
           trap 'docker compose down -v' EXIT
           docker compose up -d --wait --wait-timeout 80 || { docker compose logs kafka; exit 1; }
+          docker compose exec -T postgres createdb -U ledger ledger_tests
+          SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/ledger_tests \
+          SPRING_DATASOURCE_USERNAME=ledger SPRING_DATASOURCE_PASSWORD="$LEDGER_DB_PASSWORD" \
+            mvn -B -Dtest=LedgerIntegrationTest test
           mvn -B -DskipTests package
           java -jar target/ledger-api-0.1.0-SNAPSHOT.jar --spring.profiles.active=postgres,kafka > app.log 2>&1 &
           pid=$!
