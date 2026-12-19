@@ -1,4 +1,4 @@
-# LedgerFlow API
+# PaymentFlow API
 
 An independent, AI-assisted educational extension of the Java ledger. It exposes a simulated single-currency transfer API, backs the journal with a relational schema and puts balance updates, receipt creation and paired journal writes and an outbox record into one JDBC database transaction.
 

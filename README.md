@@ -1,4 +1,4 @@
-# LedgerFlow — Event-Driven Payment Ledger
+# PaymentFlow — Event-Driven Payment Simulator
 
 A Java 21 payment simulation with a Spring Boot REST API, PostgreSQL and Kafka. A transfer updates balances immediately. An asynchronous worker builds account activity from committed transfers, so a slow broker can delay reporting without blocking the next payment.
 
