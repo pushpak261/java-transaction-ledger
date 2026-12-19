@@ -4,6 +4,14 @@ A dependency-free Java 21 **educational transaction ledger** that models transfe
 
 This is an independent, AI-assisted portfolio reference implementation for studying backend engineering concepts. It does not connect to any bank, payment network, real account or financial service.
 
+[Java 21 checks](https://github.com/pushpak261/java-transaction-ledger/actions/workflows/ci.yml) · [Spring Boot API](spring-api/README.md) · [Journal replay](src/main/java/dev/portfolio/ledger/JournalAudit.java) · [Tests](src/test/java/dev/portfolio/ledger/LedgerTest.java)
+
+## Can the journal explain every balance?
+
+A zero net delta can hide a duplicated transfer or a credit posted to the wrong account. `JournalAudit.verify` replays each debit and credit from trusted opening balances, checks unique transfer IDs, currency, timestamps and available funds, then compares every account with the immutable snapshot. Replay runs outside the transfer lock in expected O(accounts + entries) time and O(accounts + transfers) space.
+
+The seeded test posts 1,000 transfers and retries each one. It expects exactly 2,000 entries. Separate fixtures introduce balance drift, a missing credit, a repeated transfer and an unbalanced pair. Replay checks internal consistency only. Coordinated changes to both the journal and balances can escape detection.
+
 ## Run it
 
 Requires a Java 21 JDK and Bash (Git Bash or WSL on Windows). No database, Maven, external dependencies or credentials are needed.
@@ -50,7 +58,7 @@ flowchart LR
 
 ## Validation and tests
 
-The repository includes 12 dependency-free Java tests. They were run against the implementation using Java 21 during project creation; all passed. The GitHub Actions workflow makes these checks repeatable.
+Run the domain suite with `bash scripts/test.sh` or review the linked CI runs.
 
 | Test area | Cases covered |
 | --- | --- |
@@ -73,7 +81,7 @@ The repository includes 12 dependency-free Java tests. They were run against the
 
 This is a single-process in-memory model, not a production financial system. Account-opening balances are simulation inputs, and the in-memory journal only records subsequent transfers. The lock is not a distributed transaction mechanism; process crashes lose state. It does not provide persistence, authentication, settlements, FX, real payment processing, compliance controls or a security certification.
 
-The next iteration would use a transactional database, unique idempotency constraints, durable journal entries and integration tests with real database concurrency.
+The separate Spring API demonstrates database transactions. The replay verifier applies to the in-memory ledger only.
 
 ## Spring Boot extension
 

@@ -17,6 +17,8 @@ public final class LedgerTest {
     private static int passed;
 
     public static void main(String[] args) throws Exception {
+        run("reconcile 1000 transfers and retries", LedgerTest::replay);
+        run("reject corrupt journal and balance drift", LedgerTest::corruption);
         run("balanced journal and exact balances", LedgerTest::balanced);
         run("idempotent retry returns original receipt", LedgerTest::idempotent);
         run("changed payload conflicts", LedgerTest::conflict);
@@ -156,6 +158,36 @@ public final class LedgerTest {
         ledger.transfer(new Ledger.TransferRequest("fund", "b", "a", 20));
         ledger.transfer(request);
         equal(Map.of("a", 10L, "b", 40L), ledger.snapshot().balances());
+    }
+
+    private static void replay() {
+        var ledger = demo(1000, 1000);
+        var random = new java.util.Random(42);
+        for (int i = 0; i < 1000; i++) {
+            var request = random.nextBoolean() ? req("k" + i, 1)
+                    : new Ledger.TransferRequest("k" + i, "b", "a", 1);
+            equal(ledger.transfer(request), ledger.transfer(request));
+        }
+        var snapshot = ledger.snapshot();
+        equal(2000, snapshot.entries().size());
+        JournalAudit.verify(Map.of("a", 1000L, "b", 1000L), snapshot.entries().getFirst().currency(), snapshot);
+    }
+
+    private static void corruption() {
+        var ledger = demo(100, 0);
+        var currency = ledger.transfer(req("first", 10)).currency();
+        var opening = Map.of("a", 100L, "b", 0L);
+        var entries = ledger.snapshot().entries();
+        var debit = entries.getFirst();
+        var credit = entries.getLast();
+        for (var bad : List.of(
+                new Ledger.Snapshot(opening, entries),
+                new Ledger.Snapshot(opening, List.of(debit)),
+                new Ledger.Snapshot(Map.of("a", 80L, "b", 20L), List.of(debit, credit, debit, credit)),
+                new Ledger.Snapshot(Map.of("a", 90L, "b", 11L), List.of(debit,
+                        new Ledger.Entry(credit.transferId(), "b", 11, currency, credit.recordedAt()))))) {
+            expect(IllegalStateException.class, () -> JournalAudit.verify(opening, currency, bad));
+        }
     }
 
     @FunctionalInterface private interface Checked { void execute() throws Exception; }
