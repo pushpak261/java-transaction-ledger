@@ -4,11 +4,11 @@
 
 PayStream handles retries in two places. If a client resends a transfer after a timeout, the API returns the original receipt. If Kafka delivers the same event twice, the consumer records a single activity entry.
 
-The [end-to-end test](https://github.com/pushpak261/java-transaction-ledger/actions/runs/50427158486) submits a ₹12.50 transfer twice against PostgreSQL and Kafka and checks for one transfer totaling ₹12.50. [Run it locally](spring-api/README.md#postgresql-and-kafka) with Docker Compose.
+The [end-to-end test](https://github.com/pushpak261/paystream/actions/runs/50427158486) submits a ₹12.50 transfer twice against PostgreSQL and Kafka and checks for one transfer totaling ₹12.50. [Run it locally](spring-api/README.md#postgresql-and-kafka) with Docker Compose.
 
 The API writes balances, journal entries, the receipt and a pending event in one database transaction. A background worker publishes the event after commit. During a broker outage, the balance stays current while the activity report can lag.
 
-[Create demo tokens](spring-api/README.md#create-local-demo-credentials) · [Run the API](spring-api/README.md) · [Outbox relay](spring-api/src/main/java/dev/portfolio/ledger/api/EventRelay.java) · [Consumer](spring-api/src/main/java/dev/portfolio/ledger/api/ActivityProjection.java) · [Integration tests](spring-api/src/test/java/dev/portfolio/ledger/api/LedgerIntegrationTest.java) · [CI results](https://github.com/pushpak261/java-transaction-ledger/actions/workflows/spring-api-ci.yml)
+[Create demo tokens](spring-api/README.md#create-local-demo-credentials) · [Run the API](spring-api/README.md) · [Outbox relay](spring-api/src/main/java/dev/portfolio/ledger/api/EventRelay.java) · [Consumer](spring-api/src/main/java/dev/portfolio/ledger/api/ActivityProjection.java) · [Integration tests](spring-api/src/test/java/dev/portfolio/ledger/api/LedgerIntegrationTest.java) · [CI results](https://github.com/pushpak261/paystream/actions/workflows/spring-api-ci.yml)
 
 ```mermaid
 flowchart LR
@@ -50,7 +50,7 @@ These are local engineering demonstrations. AWS infrastructure is not deployed.
 
 ## Reproducible benchmark
 
-On 19 December 2026, [the PostgreSQL/Kafka CI run](https://github.com/pushpak261/java-transaction-ledger/actions/runs/50451976115) ran the k6 retry scenario with four virtual users, one setup payment, and 200 identical retry requests.
+On 19 December 2026, [the PostgreSQL/Kafka CI run](https://github.com/pushpak261/paystream/actions/runs/50451976115) ran the k6 retry scenario with four virtual users, one setup payment, and 200 identical retry requests.
 
 | Metric | Observed |
 | --- | ---: |
@@ -60,7 +60,7 @@ On 19 December 2026, [the PostgreSQL/Kafka CI run](https://github.com/pushpak261
 | p95 HTTP latency | 17.61 ms |
 | Requests per second (short run) | 369.38 |
 
-The [benchmark artifact](https://github.com/pushpak261/java-transaction-ledger/actions/runs/50451976115/artifacts/17294613968) contains the k6 summary. Measurements reflect a short, local CI replay workload, not sustained throughput for independent payment writes. Machine, network and database conditions affect results.
+The [benchmark artifact](https://github.com/pushpak261/paystream/actions/runs/50451976115/artifacts/17294613968) contains the k6 summary. Measurements reflect a short, local CI replay workload, not sustained throughput for independent payment writes. Machine, network and database conditions affect results.
 
 [Run the benchmark](docs/operations.md#4-reproduce-measured-performance).
 
@@ -70,7 +70,7 @@ Alice sends Bob ₹12.50. The transfer goes through, but the response never reac
 
 In this Java 21 simulation, the same request and idempotency key return the original receipt. Changing the amount while reusing the key raises a conflict. The demo below lets you check the balances and journal after both calls.
 
-[Java 21 checks](https://github.com/pushpak261/java-transaction-ledger/actions/workflows/ci.yml) · [Spring Boot API](spring-api/README.md) · [Journal replay](src/main/java/dev/portfolio/ledger/JournalAudit.java) · [Tests](src/test/java/dev/portfolio/ledger/LedgerTest.java)
+[Java 21 checks](https://github.com/pushpak261/paystream/actions/workflows/ci.yml) · [Spring Boot API](spring-api/README.md) · [Journal replay](src/main/java/dev/portfolio/ledger/JournalAudit.java) · [Tests](src/test/java/dev/portfolio/ledger/LedgerTest.java)
 
 ## Can the journal explain every balance?
 
