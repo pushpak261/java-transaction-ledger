@@ -1,4 +1,27 @@
-# Java Transaction Ledger
+# LedgerFlow — Event-Driven Payment Ledger
+
+A Java 21 payment simulation with a Spring Boot REST API, PostgreSQL and Kafka. A transfer updates balances immediately. An asynchronous worker builds account activity from committed transfers, so a slow broker can delay reporting without blocking the next payment.
+
+[Run the API](spring-api/README.md) · [Outbox relay](spring-api/src/main/java/dev/portfolio/ledger/api/EventRelay.java) · [Consumer](spring-api/src/main/java/dev/portfolio/ledger/api/ActivityProjection.java) · [Integration tests](spring-api/src/test/java/dev/portfolio/ledger/api/LedgerIntegrationTest.java) · [CI results](https://github.com/pushpak261/java-transaction-ledger/actions/workflows/spring-api-ci.yml)
+
+```mermaid
+flowchart LR
+    A[POST transfer] --> B[Spring transaction]
+    B --> C[(Balances, receipt, journal and outbox)]
+    C --> D[Relay]
+    D --> E[Kafka]
+    D -->|Local mode| F[Activity projection]
+    E --> F
+    F --> G[GET account activity]
+```
+
+## What if delivery succeeds but the acknowledgement is lost?
+
+The relay may publish a transfer ID again. The consumer locks that receipt and inserts at most one activity row per transfer. Replaying a notification never invokes the transfer service. The [broker test](spring-api/src/test/java/dev/portfolio/ledger/api/KafkaDeliveryTest.java) exercises scheduled delivery through Kafka. The [failure tests](spring-api/src/test/java/dev/portfolio/ledger/api/LedgerIntegrationTest.java) cover a missing acknowledgement, an unavailable broker and rollback when the outbox insert fails.
+
+Use `mvn -f spring-api/pom.xml test` for the Spring suite. The [Compose walkthrough](spring-api/README.md#postgresql-and-kafka) runs the API against local containers.
+
+## Standalone Java model
 
 Alice sends Bob ₹12.50. The transfer goes through, but the response never reaches her client. What should happen when it retries?
 
@@ -12,7 +35,7 @@ A zero net delta can hide a duplicated transfer or a credit posted to the wrong 
 
 The seeded test posts 1,000 transfers and retries each one. It expects exactly 2,000 entries. Separate fixtures introduce balance drift, a missing credit, a repeated transfer and an unbalanced pair. Replay checks internal consistency only. Coordinated changes to both the journal and balances can escape detection.
 
-## Run it
+## Run the standalone model
 
 Requires a Java 21 JDK and Bash (Git Bash or WSL on Windows). No database, Maven, external dependencies or credentials are needed.
 
@@ -32,7 +55,7 @@ Net journal delta: 0
 
 Map iteration order may differ. Amounts are integers in minor units, not floating-point values.
 
-## Design
+## Standalone model design
 
 ```mermaid
 flowchart LR
@@ -81,6 +104,6 @@ Run the domain suite with `bash scripts/test.sh` or review the linked CI runs.
 
 The in-memory ledger uses one lock for all accounts. Even transfers between unrelated accounts wait for each other. Restarting the process loses the balances, journal and retry keys. The journal starts after account creation, so replay needs the opening balances as input.
 
-The [Spring Boot API](spring-api/README.md) explores the same problem with JDBC transactions and row locks in H2. Both versions use simulated accounts. The journal replay check applies to the in-memory version.
+The [Spring Boot API](spring-api/README.md) explores the same problem with JDBC transactions and row locks in H2 or PostgreSQL. Both versions use simulated accounts. The journal replay check applies to the in-memory version.
 
 This educational project was developed with AI assistance.

@@ -1,6 +1,6 @@
-# Transactional Spring Boot API
+# LedgerFlow API
 
-An independent, AI-assisted educational extension of the Java ledger. It exposes a simulated single-currency transfer API, backs the journal with a relational schema and puts balance updates, receipt creation and paired journal writes into one JDBC database transaction.
+An independent, AI-assisted educational extension of the Java ledger. It exposes a simulated single-currency transfer API, backs the journal with a relational schema and puts balance updates, receipt creation and paired journal writes and an outbox record into one JDBC database transaction.
 
 ## Run locally
 
@@ -23,6 +23,42 @@ curl http://localhost:8080/api/v1/accounts/alice/balance
 
 Repeat the POST exactly to receive the same receipt. Reuse the key with a changed payload to receive HTTP 409. Invalid input returns 400, unknown accounts 404 and insufficient funds or integer overflow 409.
 
+## PostgreSQL and Kafka
+
+From `spring-api/`, with Java 21, Maven and Docker Compose installed, run:
+
+```sh
+export LEDGER_DB_PASSWORD="$(openssl rand -hex 24)"
+docker compose up -d
+mvn spring-boot:run -Dspring-boot.run.profiles=postgres,kafka
+```
+
+Keep the same password when reusing the database volume. The [schema](src/main/resources/schema.sql) runs when PostgreSQL initializes an empty volume. The Compose ports bind to localhost. Run `docker compose stop` from the same shell to stop the containers after stopping the API.
+
+Repeat the transfer above twice with the same key, then query:
+
+```sh
+curl http://localhost:8080/api/v1/accounts/alice/activity
+```
+
+On a fresh database the eventual result is `{"transferCount":1,"sentMinor":1250,"receivedMinor":0}`. An immediate read can return zeros. Use the balance endpoint for current funds.
+
+## How an event reaches the activity view
+
+1. The receipt, balance changes, both journal lines and a pending outbox row commit together. A repeated request returns the existing receipt.
+2. A worker polls up to 25 due rows per batch. Local mode calls the projection directly. Kafka mode uses the transfer UUID as both key and value on `ledger.transfer-posted.v1`. The subscriber reads the receipt from the same database.
+3. The worker marks a row `SENT` after delivery to the local projection or broker acknowledgement. In Kafka mode this says nothing about consumer progress. Delivery can repeat. A receipt lock and primary key prevent duplicate activity.
+4. Publisher failures schedule retries at 1, 2, 4 and 8 seconds from batch start. After five failed attempts the row becomes `DEAD`. Repair the cause before requeuing a specific row. Consumer processing errors retry separately and can stall a partition.
+
+Inspect the backlog and requeue a parked notification in your local SQL client:
+
+```sql
+SELECT state, COUNT(*) FROM transfer_outbox GROUP BY state;
+SELECT transfer_id, failures FROM transfer_outbox WHERE state = 'DEAD';
+UPDATE transfer_outbox SET state = 'PENDING', failures = 0, due_ms = 0
+WHERE transfer_id = '<replace-with-transfer-uuid>' AND state = 'DEAD';
+```
+
 ## Design decisions
 
 - Integer minor units avoid floating-point rounding.
@@ -43,4 +79,4 @@ mvn -f spring-api/pom.xml -Dtest=LedgerIntegrationTest#rejectedCreditRollsBackBo
 
 ## Scope and trade-offs
 
-H2 is an in-memory development database; state disappears on process shutdown. This is a separate example implementation, not a wrapper around the dependency-free domain model. Global serialization favors clarity over throughput. The example does not implement authentication, authorization, real payments, reconciliation, durable storage, database migrations, multi-currency, operational controls or production security. Do not expose this API publicly or use it with real money. A follow-up could test PostgreSQL via Testcontainers, use ordered account locks and validate rollback on injected database failures.
+The default H2 database resets on shutdown. Compose uses persistent volumes for PostgreSQL and a single Kafka broker. Keep the broker and database together, since replaying old IDs against a fresh database can stall the consumer. This example assumes one relay worker and a shared database. It serializes transfer writes and has no automated schema migrations, broker redundancy, authentication or external payment integration. Keep it local and use simulated funds only.
