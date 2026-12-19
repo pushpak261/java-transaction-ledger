@@ -39,6 +39,28 @@ class LedgerIntegrationTest {
     }
 
     @Test
+    void rejectedCreditRollsBackBothBalancesReceiptAndDebit() {
+        // Reject only the final insert, after both balance updates and the debit.
+        db.execute("ALTER TABLE journal_entries ADD CONSTRAINT reject_test_credit CHECK (delta_minor <> 375)");
+        try {
+            assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+                    () -> service.transfer("retry-after-rollback", request(375)));
+            assertEquals(10000L, service.balance("alice"));
+            assertEquals(2500L, service.balance("bob"));
+            assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM transfers", Integer.class).intValue());
+            assertJournal(0);
+        } finally {
+            db.execute("ALTER TABLE journal_entries DROP CONSTRAINT reject_test_credit");
+        }
+
+        var receipt = service.transfer("retry-after-rollback", request(375));
+        assertEquals(receipt, service.transfer("retry-after-rollback", request(375)));
+        assertEquals(9625L, service.balance("alice"));
+        assertEquals(2875L, service.balance("bob"));
+        assertJournal(2);
+    }
+
+    @Test
     void httpTransferUpdatesBalancesAndJournal() throws Exception {
         mvc.perform(post("/api/v1/transfers").header("Idempotency-Key", "http-1")
                 .contentType("application/json")
