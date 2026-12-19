@@ -39,6 +39,15 @@ The Spring API locks only the two participating accounts in a consistent order. 
 
 [Versioned Flyway migrations](spring-api/src/main/resources/db/migration/) manage the schema on startup. Tests cover fresh creation, restarting without overwriting balances, and adopting the prior schema without losing recorded transfers. [Migration and upgrade instructions](spring-api/README.md#database-migration-and-upgrade).
 
+## Operational engineering
+
+- [Kafka failure recovery](docs/operations.md#2-diagnose-delivery-failures) — bounded retries, dead-letter inspection and idempotent replay.
+- [Monitoring and tracing](docs/operations.md#3-observe-the-system-linux-docker-host) — Prometheus, Grafana and OpenTelemetry with Jaeger.
+- [k6 retry benchmark](docs/operations.md#4-reproduce-measured-performance) — repeatable workload and CI result artifact.
+- [Kubernetes and AWS](docs/operations.md#5-container-and-kubernetes) — local cluster deployment and optional Terraform infrastructure configuration.
+
+These are local engineering demonstrations. AWS infrastructure is not deployed.
+
 ## Standalone Java model
 
 Alice sends Bob ₹12.50. The transfer goes through, but the response never reaches her client. What should happen when it retries?

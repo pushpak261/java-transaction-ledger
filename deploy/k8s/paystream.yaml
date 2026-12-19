@@ -1,0 +1,55 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: paystream
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: paystream}
+  template:
+    metadata:
+      labels: {app: paystream}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: api
+          image: paystream:local
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          envFrom:
+            - secretRef:
+                name: paystream-tokens
+          env:
+            - name: SERVER_ADDRESS
+              value: "0.0.0.0"
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: {cpu: "100m", memory: "256Mi"}
+            limits: {cpu: "1", memory: "768Mi"}
+          startupProbe:
+            httpGet: {path: /actuator/health/liveness, port: 8080}
+            failureThreshold: 30
+            periodSeconds: 5
+          readinessProbe:
+            httpGet: {path: /actuator/health/readiness, port: 8080}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /actuator/health/liveness, port: 8080}
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: paystream
+spec:
+  selector: {app: paystream}
+  ports:
+    - port: 8080
+      targetPort: 8080
+  type: ClusterIP

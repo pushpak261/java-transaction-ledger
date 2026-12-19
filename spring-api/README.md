@@ -77,7 +77,7 @@ On a fresh database the eventual result is `{"transferCount":1,"sentMinor":1250,
 1. The receipt, balance changes, both journal lines and a pending outbox row commit together. A repeated request returns the existing receipt.
 2. A worker polls up to 25 due rows per batch. Local mode calls the projection directly. Kafka mode uses the transfer UUID as both key and value on `ledger.transfer-posted.v1`. The subscriber reads the receipt from the same database.
 3. The worker marks a row `SENT` after delivery to the local projection or broker acknowledgement. In Kafka mode this says nothing about consumer progress. Delivery can repeat. A receipt lock and primary key prevent duplicate activity.
-4. Publisher failures schedule retries at 1, 2, 4 and 8 seconds from batch start. After five failed attempts the row becomes `DEAD`. Repair the cause before requeuing a specific row. Consumer processing errors retry separately and can stall a partition.
+4. Publisher failures schedule retries at 1, 2, 4 and 8 seconds from batch start. After five failed attempts the row becomes `DEAD`. Repair the cause before requeuing a specific row. Consumer processing retries twice before the record moves to a Kafka dead-letter topic. If dead-letter publication fails, recovery is not acknowledged. See [operations](../docs/operations.md#2-diagnose-delivery-failures) for inspection and replay.
 
 Inspect the backlog and requeue a parked notification in your local SQL client:
 
@@ -125,6 +125,10 @@ Only for a verified V1-equivalent legacy database with no Flyway history, start 
 
 The [migration tests](src/test/java/dev/portfolio/ledger/api/SchemaMigrationTest.java) verify fresh setup, no reseeding on restart, explicit adoption of a populated legacy schema and preservation of its transfer and journal records. CI runs them on both database engines. These are simulated data tests; an actual existing volume would still need backup and schema verification.
 
+## Operations and deployment
+
+[Monitoring, tracing, failure recovery, load test and deployment walkthrough](../docs/operations.md).
+
 ## Scope and trade-offs
 
-The default H2 database resets on shutdown. PostgreSQL uses a named volume. Kafka uses a single local container with disposable storage. Use stop and start to retain the container. Removing it can lose unconsumed messages, and replaying old IDs against a fresh database can stall the consumer. This example assumes one relay worker and a shared database. It has no broker redundancy, external identity provider or external payment integration. Keep it local and use simulated funds only.
+The default H2 database resets on shutdown. PostgreSQL uses a named volume. Kafka uses a single local container with disposable storage. Use stop and start to retain the container. Removing it can lose unconsumed messages, and replaying old IDs against a fresh database can create dead-letter records. This example assumes one relay worker and a shared database. It has no broker redundancy, external identity provider or external payment integration. Keep it local and use simulated funds only.

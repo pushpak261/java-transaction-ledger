@@ -33,14 +33,20 @@ jobs:
       - name: Run PostgreSQL and Kafka smoke test
         run: |
           export LEDGER_DB_PASSWORD="$(openssl rand -hex 24)"
-          trap 'docker compose down -v' EXIT
-          docker compose up -d --wait --wait-timeout 80 || { docker compose logs kafka; exit 1; }
+          export PAYSTREAM_ALICE_TOKEN="$(openssl rand -hex 32)"
+          export PAYSTREAM_AUDITOR_TOKEN="$(openssl rand -hex 32)"
+          export GRAFANA_ADMIN_PASSWORD="$(openssl rand -hex 24)"
+          printf '%s' "$PAYSTREAM_AUDITOR_TOKEN" > observability/auditor.token
+          chmod 644 observability/auditor.token
+          trap 'docker compose -f compose.yaml -f observability/compose.yaml down -v; rm -f observability/auditor.token' EXIT
+          docker compose -f compose.yaml -f observability/compose.yaml up -d --wait --wait-timeout 80 || { docker compose logs kafka; exit 1; }
           docker compose exec -T postgres createdb -U ledger ledger_tests
           SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/ledger_tests \
           SPRING_DATASOURCE_USERNAME=ledger SPRING_DATASOURCE_PASSWORD="$LEDGER_DB_PASSWORD" \
             mvn -B -Dtest=LedgerIntegrationTest,SchemaMigrationTest test
           mvn -B -DskipTests package
-          export PAYSTREAM_ALICE_TOKEN="$(openssl rand -hex 32)"
+          export MANAGEMENT_OTLP_TRACING_EXPORT_ENABLED=true
+          export MANAGEMENT_TRACING_SAMPLING_PROBABILITY=1
           java -jar target/ledger-api-0.1.0-SNAPSHOT.jar --spring.profiles.active=postgres,kafka > app.log 2>&1 &
           pid=$!
           for i in {1..60}; do
@@ -54,10 +60,26 @@ jobs:
           done
           for i in {1..60}; do
             if curl -fsS -H "Authorization: Bearer $PAYSTREAM_ALICE_TOKEN" localhost:8080/api/v1/accounts/alice/activity | jq -e '.transferCount == 1 and .sentMinor == 1250'; then
-              kill "$pid"
-              exit 0
+              break
             fi
             sleep 1
           done
+          curl -fsS -H "Authorization: Bearer $PAYSTREAM_ALICE_TOKEN" localhost:8080/api/v1/accounts/alice/activity | jq -e '.transferCount == 1 and .sentMinor == 1250'
+          docker run --rm --network host --user "$(id -u):$(id -g)" -e PAYSTREAM_ALICE_TOKEN -v "$PWD/performance:/scripts" grafana/k6:0.57.0 run --summary-export=/scripts/summary.json /scripts/replay.js
+          for i in {1..40}; do
+            if curl -fsS localhost:9090/api/v1/query --data-urlencode 'query=up{job="paystream"}' | jq -e '.data.result[0].value[1] == "1"' &&
+               curl -fsS localhost:16686/api/traces?service=paystream | jq -e '.data | length > 0' &&
+               curl -fsS localhost:3000/api/health | jq -e '.database == "ok"'; then
+              kill "$pid"
+              exit 0
+            fi
+            sleep 2
+          done
           tail -80 app.log
           exit 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: paystream-k6-summary
+          path: spring-api/performance/summary.json
+          if-no-files-found: ignore

@@ -1,0 +1,46 @@
+name: Infrastructure checks
+on:
+  push:
+    branches: [main]
+    paths: ['deploy/**', 'infra/**', 'spring-api/**', '.github/workflows/infrastructure-ci.yml']
+  pull_request:
+    paths: ['deploy/**', 'infra/**', 'spring-api/**', '.github/workflows/infrastructure-ci.yml']
+permissions:
+  contents: read
+jobs:
+  terraform:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/aws
+    steps:
+      - uses: actions/checkout@v5
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+      - run: terraform init -backend=false
+      - run: terraform validate
+  kubernetes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: helm/kind-action@v1.12.0
+        with:
+          cluster_name: paystream
+      - run: docker build -t paystream:local spring-api
+      - name: Deploy a local single-instance simulation
+        run: |
+          token="$(openssl rand -hex 32)"
+          kubectl create secret generic paystream-tokens --from-literal=PAYSTREAM_ALICE_TOKEN="$token"
+          kind load docker-image paystream:local --name paystream
+          kubectl apply -f deploy/k8s/paystream.yaml
+          kubectl rollout status deployment/paystream --timeout=180s
+          kubectl port-forward service/paystream 8080:8080 >/tmp/paystream-port.log 2>&1 &
+          for i in {1..30}; do
+            if curl -fsS localhost:8080/actuator/health/readiness; then break; fi
+            sleep 1
+          done
+          curl -fsS -H "Authorization: Bearer $token" localhost:8080/api/v1/accounts/alice/balance | jq -e '.balanceMinor == 10000'
+          curl -fsS -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -H 'Idempotency-Key: kind-1' -d '{"source":"alice","target":"bob","amountMinor":100}' localhost:8080/api/v1/transfers
+          curl -fsS -H "Authorization: Bearer $token" localhost:8080/api/v1/accounts/alice/balance | jq -e '.balanceMinor == 9900'

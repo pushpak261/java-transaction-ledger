@@ -16,6 +16,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest(properties = "ledger.worker=false")
 @AutoConfigureMockMvc
+@org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability
 class LedgerIntegrationTest {
     private static final String ALICE = java.util.UUID.randomUUID().toString().replace("-", "").repeat(2);
     private static final String BOB = java.util.UUID.randomUUID().toString().replace("-", "").repeat(2);
