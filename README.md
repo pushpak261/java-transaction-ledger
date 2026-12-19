@@ -48,6 +48,22 @@ The Spring API locks only the two participating accounts in a consistent order. 
 
 These are local engineering demonstrations. AWS infrastructure is not deployed.
 
+## Reproducible benchmark
+
+On 19 December 2026, [the PostgreSQL/Kafka CI run](https://github.com/pushpak261/java-transaction-ledger/actions/runs/50451976115) ran the k6 retry scenario with four virtual users, one setup payment, and 200 identical retry requests.
+
+| Metric | Observed |
+| --- | ---: |
+| Retry receipt checks | 200/200 |
+| HTTP failures | 0/201 |
+| Median HTTP latency | 9.76 ms |
+| p95 HTTP latency | 17.61 ms |
+| Requests per second (short run) | 369.38 |
+
+The [benchmark artifact](https://github.com/pushpak261/java-transaction-ledger/actions/runs/50451976115/artifacts/17294613968) contains the k6 summary. Measurements reflect a short, local CI replay workload, not sustained throughput for independent payment writes. Machine, network and database conditions affect results.
+
+[Run the benchmark](docs/operations.md#4-reproduce-measured-performance).
+
 ## Standalone Java model
 
 Alice sends Bob ₹12.50. The transfer goes through, but the response never reaches her client. What should happen when it retries?
