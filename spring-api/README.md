@@ -2,6 +2,28 @@
 
 An independent, AI-assisted educational extension of the Java ledger. It exposes a simulated single-currency transfer API, backs the journal with a relational schema and puts balance updates, receipt creation and paired journal writes and an outbox record into one JDBC database transaction.
 
+## Who can access the API?
+
+| Bearer identity | Balance and activity | Create transfer |
+| --- | --- | --- |
+| Alice or Bob | Own account only | Own account as source |
+| Auditor | Both accounts | Forbidden |
+| Missing or invalid token | 401 | 401 |
+
+[Spring Security](src/main/java/dev/portfolio/ledger/api/ApiSecurity.java) checks the route and role. Controller method checks compare the account ID with the authenticated identity before the transfer service sees the request. A customer cannot debit another account by changing the JSON body. The [HTTP tests](src/test/java/dev/portfolio/ledger/api/LedgerIntegrationTest.java) check for 403 and verify balances, journal, receipts and outbox records after denial.
+
+### Create local demo credentials
+
+Run these commands once in a shell before starting either mode. Keep the same environment for the API and curl commands. For example, run the Maven process in the background or run curl from a second shell that inherits these variables.
+
+```sh
+export PAYSTREAM_ALICE_TOKEN="$(openssl rand -hex 32)"
+export PAYSTREAM_BOB_TOKEN="$(openssl rand -hex 32)"
+export PAYSTREAM_AUDITOR_TOKEN="$(openssl rand -hex 32)"
+```
+
+Each token must be distinct. An unset token disables that identity. No tokens are needed to run tests. These are local opaque bearer tokens with no automatic expiry. Replace them and restart to rotate them. Never commit them or use them outside this loopback demo.
+
 ## Run locally
 
 Install JDK 21 and Maven, then from the repository root:
@@ -14,11 +36,18 @@ mvn -f spring-api/pom.xml spring-boot:run
 The application binds to localhost by default. Simulated accounts start with alice = 10000 and bob = 2500 paise.
 
 ```sh
-curl -X POST http://localhost:8080/api/v1/transfers \
+curl -H "Authorization: Bearer $PAYSTREAM_ALICE_TOKEN" -X POST http://localhost:8080/api/v1/transfers \
   -H 'Content-Type: application/json' \
   -H 'Idempotency-Key: example-1' \
   -d '{"source":"alice","target":"bob","amountMinor":1250}'
-curl http://localhost:8080/api/v1/accounts/alice/balance
+curl -H "Authorization: Bearer $PAYSTREAM_ALICE_TOKEN" http://localhost:8080/api/v1/accounts/alice/balance
+```
+
+Try reading Alice's balance with Bob's token (403) and the auditor token (200):
+
+```sh
+curl -i -H "Authorization: Bearer $PAYSTREAM_BOB_TOKEN" http://localhost:8080/api/v1/accounts/alice/balance
+curl -i -H "Authorization: Bearer $PAYSTREAM_AUDITOR_TOKEN" http://localhost:8080/api/v1/accounts/alice/balance
 ```
 
 Repeat the POST exactly to receive the same receipt. Reuse the key with a changed payload to receive HTTP 409. Invalid input returns 400, unknown accounts 404 and insufficient funds or integer overflow 409.
@@ -38,7 +67,7 @@ Keep the same password when reusing the database volume. The [schema](src/main/r
 Repeat the transfer above twice with the same key, then query:
 
 ```sh
-curl http://localhost:8080/api/v1/accounts/alice/activity
+curl -H "Authorization: Bearer $PAYSTREAM_ALICE_TOKEN" http://localhost:8080/api/v1/accounts/alice/activity
 ```
 
 On a fresh database the eventual result is `{"transferCount":1,"sentMinor":1250,"receivedMinor":0}`. An immediate read can return zeros. Use the balance endpoint for current funds.
@@ -86,4 +115,4 @@ mvn -f spring-api/pom.xml -Dtest=LedgerIntegrationTest#rejectedCreditRollsBackBo
 
 ## Scope and trade-offs
 
-The default H2 database resets on shutdown. PostgreSQL uses a named volume. Kafka uses a single local container with disposable storage. Use stop and start to retain the container. Removing it can lose unconsumed messages, and replaying old IDs against a fresh database can stall the consumer. This example assumes one relay worker and a shared database. It has no automated schema migrations, broker redundancy, authentication or external payment integration. Keep it local and use simulated funds only.
+The default H2 database resets on shutdown. PostgreSQL uses a named volume. Kafka uses a single local container with disposable storage. Use stop and start to retain the container. Removing it can lose unconsumed messages, and replaying old IDs against a fresh database can stall the consumer. This example assumes one relay worker and a shared database. It has no automated schema migrations, broker redundancy, external identity provider or external payment integration. Keep it local and use simulated funds only.

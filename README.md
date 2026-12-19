@@ -8,7 +8,7 @@ The [end-to-end test](https://github.com/pushpak261/java-transaction-ledger/acti
 
 The API writes balances, journal entries, the receipt and a pending event in one database transaction. A background worker publishes the event after commit. During a broker outage, the balance stays current while the activity report can lag.
 
-[Run the API](spring-api/README.md) · [Outbox relay](spring-api/src/main/java/dev/portfolio/ledger/api/EventRelay.java) · [Consumer](spring-api/src/main/java/dev/portfolio/ledger/api/ActivityProjection.java) · [Integration tests](spring-api/src/test/java/dev/portfolio/ledger/api/LedgerIntegrationTest.java) · [CI results](https://github.com/pushpak261/java-transaction-ledger/actions/workflows/spring-api-ci.yml)
+[Create demo tokens](spring-api/README.md#create-local-demo-credentials) · [Run the API](spring-api/README.md) · [Outbox relay](spring-api/src/main/java/dev/portfolio/ledger/api/EventRelay.java) · [Consumer](spring-api/src/main/java/dev/portfolio/ledger/api/ActivityProjection.java) · [Integration tests](spring-api/src/test/java/dev/portfolio/ledger/api/LedgerIntegrationTest.java) · [CI results](https://github.com/pushpak261/java-transaction-ledger/actions/workflows/spring-api-ci.yml)
 
 ```mermaid
 flowchart LR
@@ -20,6 +20,10 @@ flowchart LR
     E --> F
     F --> G[GET account activity]
 ```
+
+## Who can move funds?
+
+The Spring API requires a bearer token. Customers can read and debit only their own account. The auditor can inspect both accounts but cannot submit transfers. [Access rules and curl examples](spring-api/README.md#who-can-access-the-api) include a denied request you can reproduce locally.
 
 ## What if delivery succeeds but the acknowledgement is lost?
 

@@ -3,6 +3,7 @@ package dev.portfolio.ledger.api;
 import java.math.BigDecimal;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 @RestController
 @RequestMapping("/api/v1")
@@ -17,6 +18,7 @@ public class ActivityController {
 
     public record Activity(long transferCount, BigDecimal sentMinor, BigDecimal receivedMinor) {}
 
+    @PreAuthorize("hasRole('AUDITOR') or #p0 == authentication.name")
     @GetMapping("/accounts/{id}/activity")
     public Activity activity(@PathVariable("id") String id) {
         transfers.balance(id); // Preserve the existing unknown-account response.

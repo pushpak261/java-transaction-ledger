@@ -17,6 +17,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties = "ledger.worker=false")
 @AutoConfigureMockMvc
 class LedgerIntegrationTest {
+    private static final String ALICE = java.util.UUID.randomUUID().toString().replace("-", "").repeat(2);
+    private static final String BOB = java.util.UUID.randomUUID().toString().replace("-", "").repeat(2);
+    private static final String AUDITOR = java.util.UUID.randomUUID().toString().replace("-", "").repeat(2);
+
+    @org.springframework.test.context.DynamicPropertySource
+    static void credentials(org.springframework.test.context.DynamicPropertyRegistry properties) {
+        properties.add("paystream.alice.token", () -> ALICE);
+        properties.add("paystream.bob.token", () -> BOB);
+        properties.add("paystream.auditor.token", () -> AUDITOR);
+    }
+
     @Autowired MockMvc mvc;
     @Autowired TransferService service;
     @Autowired JdbcTemplate db;
@@ -95,9 +106,9 @@ class LedgerIntegrationTest {
         relay.drain(999, id -> fail("Retried too early"));
         relay.drain(1000, projection::accept);
         assertEquals("SENT", db.queryForObject("SELECT state FROM transfer_outbox", String.class));
-        mvc.perform(get("/api/v1/accounts/alice/activity")).andExpect(status().isOk())
+        mvc.perform(get("/api/v1/accounts/alice/activity").header("Authorization", "Bearer " + ALICE)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.transferCount").value(1)).andExpect(jsonPath("$.sentMinor").value(225));
-        mvc.perform(get("/api/v1/accounts/bob/activity")).andExpect(jsonPath("$.receivedMinor").value(225));
+        mvc.perform(get("/api/v1/accounts/bob/activity").header("Authorization", "Bearer " + BOB)).andExpect(jsonPath("$.receivedMinor").value(225));
         assertJournal(2);
     }
 
@@ -114,13 +125,50 @@ class LedgerIntegrationTest {
     }
 
     @Test
+    void missingAndInvalidCredentialsAreRejected() throws Exception {
+        mvc.perform(get("/api/v1/accounts/alice/balance")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/accounts/alice/activity").header("Authorization", "Bearer unknown"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/v1/transfers")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void customersReadOnlyTheirOwnAccountAndAuditorsCanReadBoth() throws Exception {
+        for (String view : java.util.List.of("balance", "activity")) {
+            for (String account : java.util.List.of("alice", "bob")) {
+                String path = "/api/v1/accounts/" + account + "/" + view;
+                String owner = account.equals("alice") ? ALICE : BOB;
+                String stranger = account.equals("alice") ? BOB : ALICE;
+                mvc.perform(get(path).header("Authorization", "Bearer " + owner)).andExpect(status().isOk());
+                mvc.perform(get(path).header("Authorization", "Bearer " + stranger)).andExpect(status().isForbidden());
+                mvc.perform(get(path).header("Authorization", "Bearer " + AUDITOR)).andExpect(status().isOk());
+            }
+        }
+    }
+
+    @Test
+    void forbiddenDebitsLeaveNoFinancialOrEventRecords() throws Exception {
+        for (String token : java.util.List.of(BOB, AUDITOR)) {
+            mvc.perform(post("/api/v1/transfers").header("Authorization", "Bearer " + token)
+                    .header("Idempotency-Key", "forbidden").contentType("application/json")
+                    .content("{\"source\":\"alice\",\"target\":\"bob\",\"amountMinor\":1250}"))
+                    .andExpect(status().isForbidden());
+        }
+        assertEquals(10000L, service.balance("alice"));
+        assertEquals(2500L, service.balance("bob"));
+        assertJournal(0);
+        assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM transfers", Integer.class).intValue());
+        assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM transfer_outbox", Integer.class).intValue());
+    }
+
+    @Test
     void httpTransferUpdatesBalancesAndJournal() throws Exception {
-        mvc.perform(post("/api/v1/transfers").header("Idempotency-Key", "http-1")
+        mvc.perform(post("/api/v1/transfers").header("Authorization", "Bearer " + ALICE).header("Idempotency-Key", "http-1")
                 .contentType("application/json")
                 .content("{\"source\":\"alice\",\"target\":\"bob\",\"amountMinor\":1250}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.transferId").isNotEmpty())
                 .andExpect(jsonPath("$.amountMinor").value(1250));
-        mvc.perform(get("/api/v1/accounts/alice/balance")).andExpect(status().isOk())
+        mvc.perform(get("/api/v1/accounts/alice/balance").header("Authorization", "Bearer " + ALICE)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.balanceMinor").value(8750));
         assertEquals(3750L, service.balance("bob"));
         assertJournal(2);
@@ -153,11 +201,11 @@ class LedgerIntegrationTest {
 
     @Test
     void rejectsInvalidAndUnknownAccount() throws Exception {
-        mvc.perform(post("/api/v1/transfers").header("Idempotency-Key", "bad")
+        mvc.perform(post("/api/v1/transfers").header("Authorization", "Bearer " + ALICE).header("Idempotency-Key", "bad")
                 .contentType("application/json")
                 .content("{\"source\":\"alice\",\"target\":\"bob\",\"amountMinor\":0}"))
                 .andExpect(status().isBadRequest());
-        mvc.perform(get("/api/v1/accounts/missing/balance")).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/accounts/missing/balance").header("Authorization", "Bearer " + AUDITOR)).andExpect(status().isNotFound());
         assertJournal(0);
     }
 

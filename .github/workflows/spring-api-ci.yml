@@ -40,19 +40,20 @@ jobs:
           SPRING_DATASOURCE_USERNAME=ledger SPRING_DATASOURCE_PASSWORD="$LEDGER_DB_PASSWORD" \
             mvn -B -Dtest=LedgerIntegrationTest test
           mvn -B -DskipTests package
+          export PAYSTREAM_ALICE_TOKEN="$(openssl rand -hex 32)"
           java -jar target/ledger-api-0.1.0-SNAPSHOT.jar --spring.profiles.active=postgres,kafka > app.log 2>&1 &
           pid=$!
           for i in {1..60}; do
-            if curl -fsS localhost:8080/api/v1/accounts/alice/balance; then break; fi
+            if curl -fsS -H "Authorization: Bearer $PAYSTREAM_ALICE_TOKEN" localhost:8080/api/v1/accounts/alice/balance; then break; fi
             if ! kill -0 "$pid"; then tail -80 app.log; exit 1; fi
             sleep 1
           done
           for i in 1 2; do
-            curl -fsS localhost:8080/api/v1/transfers -H 'Content-Type: application/json' \
+            curl -fsS -H "Authorization: Bearer $PAYSTREAM_ALICE_TOKEN" localhost:8080/api/v1/transfers -H 'Content-Type: application/json' \
               -H 'Idempotency-Key: smoke-1' -d '{"source":"alice","target":"bob","amountMinor":1250}'
           done
           for i in {1..60}; do
-            if curl -fsS localhost:8080/api/v1/accounts/alice/activity | jq -e '.transferCount == 1 and .sentMinor == 1250'; then
+            if curl -fsS -H "Authorization: Bearer $PAYSTREAM_ALICE_TOKEN" localhost:8080/api/v1/accounts/alice/activity | jq -e '.transferCount == 1 and .sentMinor == 1250'; then
               kill "$pid"
               exit 0
             fi
