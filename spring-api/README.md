@@ -29,7 +29,7 @@ From `spring-api/`, with Java 21, Maven and Docker Compose installed, run:
 
 ```sh
 export LEDGER_DB_PASSWORD="$(openssl rand -hex 24)"
-docker compose up -d
+docker compose up -d --wait
 mvn spring-boot:run -Dspring-boot.run.profiles=postgres,kafka
 ```
 
@@ -79,4 +79,4 @@ mvn -f spring-api/pom.xml -Dtest=LedgerIntegrationTest#rejectedCreditRollsBackBo
 
 ## Scope and trade-offs
 
-The default H2 database resets on shutdown. Compose uses persistent volumes for PostgreSQL and a single Kafka broker. Keep the broker and database together, since replaying old IDs against a fresh database can stall the consumer. This example assumes one relay worker and a shared database. It serializes transfer writes and has no automated schema migrations, broker redundancy, authentication or external payment integration. Keep it local and use simulated funds only.
+The default H2 database resets on shutdown. PostgreSQL uses a named volume. Kafka uses a single local container with disposable storage. Use stop and start to retain the container. Removing it can lose unconsumed messages, and replaying old IDs against a fresh database can stall the consumer. This example assumes one relay worker and a shared database. It serializes transfer writes and has no automated schema migrations, broker redundancy, authentication or external payment integration. Keep it local and use simulated funds only.
