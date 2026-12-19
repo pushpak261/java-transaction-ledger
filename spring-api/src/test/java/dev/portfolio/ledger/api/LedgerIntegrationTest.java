@@ -125,6 +125,17 @@ class LedgerIntegrationTest {
     }
 
     @Test
+    void operationalMetricsRequireAuditorAndExposeBacklog() throws Exception {
+        service.transfer("metric", request(1));
+        mvc.perform(get("/actuator/health/readiness")).andExpect(status().isOk());
+        mvc.perform(get("/actuator/prometheus").header("Authorization", "Bearer " + ALICE))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/actuator/prometheus").header("Authorization", "Bearer " + AUDITOR))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("paystream_outbox_events")));
+    }
+
+    @Test
     void missingAndInvalidCredentialsAreRejected() throws Exception {
         mvc.perform(get("/api/v1/accounts/alice/balance")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/v1/accounts/alice/activity").header("Authorization", "Bearer unknown"))

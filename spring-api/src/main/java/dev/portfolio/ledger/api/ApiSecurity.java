@@ -28,6 +28,9 @@ public class ApiSecurity {
                 .csrf(csrf -> csrf.ignoringRequestMatchers("/api/v1/transfers"))
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/liveness",
+                                "/actuator/health/readiness").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/actuator/prometheus").hasRole("AUDITOR")
                         .requestMatchers(HttpMethod.POST, "/api/v1/transfers").hasRole("CUSTOMER")
                         .requestMatchers(HttpMethod.GET, "/api/v1/accounts/*/balance",
                                 "/api/v1/accounts/*/activity").hasAnyRole("CUSTOMER", "AUDITOR")

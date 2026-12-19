@@ -15,11 +15,31 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 @SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:kafka_test;DB_CLOSE_DELAY=-1")
 @ActiveProfiles("kafka")
 @DirtiesContext
-@EmbeddedKafka(partitions = 1, topics = EventWorker.TOPIC, kraft = true,
+@EmbeddedKafka(partitions = 1, topics = {EventWorker.TOPIC, EventWorker.DLT}, kraft = true,
         bootstrapServersProperty = "spring.kafka.bootstrap-servers")
 class KafkaDeliveryTest {
     @Autowired TransferService service;
     @Autowired JdbcTemplate db;
+
+    @Autowired org.springframework.kafka.core.KafkaTemplate<Object, Object> kafka;
+    @Autowired org.springframework.kafka.test.EmbeddedKafkaBroker broker;
+
+    @Test
+    void missingReceiptGoesToDeadLetterTopic() throws Exception {
+        var props = org.springframework.kafka.test.utils.KafkaTestUtils.consumerProps("dlt-check", "false", broker);
+        try (var consumer = new org.springframework.kafka.core.DefaultKafkaConsumerFactory<String, String>(props,
+                new org.apache.kafka.common.serialization.StringDeserializer(),
+                new org.apache.kafka.common.serialization.StringDeserializer()).createConsumer()) {
+            broker.consumeFromAnEmbeddedTopic(consumer, EventWorker.DLT);
+            kafka.send(EventWorker.TOPIC, "missing-id", "missing-id").get(10, java.util.concurrent.TimeUnit.SECONDS);
+            var record = org.springframework.kafka.test.utils.KafkaTestUtils.getSingleRecord(consumer, EventWorker.DLT,
+                    Duration.ofSeconds(30));
+            assertEquals("missing-id", record.value());
+            var receipt = service.transfer("after-dlt", new TransferService.Request("alice", "bob", 100L));
+            await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> assertEquals(1, db.queryForObject(
+                    "SELECT COUNT(*) FROM transfer_activity WHERE transfer_id=?", Integer.class, receipt.transferId())));
+        }
+    }
 
     @Test
     void scheduledWorkerDeliversCommittedReceiptThroughKafka() {

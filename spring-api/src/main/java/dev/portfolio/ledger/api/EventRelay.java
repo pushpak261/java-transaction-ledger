@@ -11,8 +11,11 @@ public class EventRelay {
     private static final Logger log = LoggerFactory.getLogger(EventRelay.class);
     private final JdbcTemplate db;
 
-    public EventRelay(JdbcTemplate db) {
+    private final io.micrometer.observation.ObservationRegistry observations;
+
+    public EventRelay(JdbcTemplate db, io.micrometer.observation.ObservationRegistry observations) {
         this.db = db;
+        this.observations = observations;
     }
 
     // One scheduled worker per demo. Never hold a database transaction over network I/O.
@@ -24,7 +27,8 @@ public class EventRelay {
                 """, (rs, n) -> new Pending(rs.getString(1), rs.getInt(2)), now);
         for (var event : pending) {
             try {
-                publish.accept(event.id());
+                io.micrometer.observation.Observation.createNotStarted("paystream.relay", observations)
+                        .observe(() -> publish.accept(event.id()));
             } catch (RuntimeException failure) {
                 if (Thread.currentThread().isInterrupted()) return;
                 int count = event.failures() + 1;
