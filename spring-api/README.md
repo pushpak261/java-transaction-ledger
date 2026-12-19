@@ -62,7 +62,7 @@ docker compose up -d --wait
 mvn spring-boot:run -Dspring-boot.run.profiles=postgres,kafka
 ```
 
-Keep the same password when reusing the database volume. The [schema](src/main/resources/schema.sql) runs when PostgreSQL initializes an empty volume. The Compose ports bind to localhost. Run `docker compose stop` from the same shell to stop the containers after stopping the API.
+Keep the same password when reusing the database volume. Flyway runs the versioned SQL migrations when the API starts. The Compose ports bind to localhost. Run `docker compose stop` from the same shell to stop the containers after stopping the API.
 
 Repeat the transfer above twice with the same key, then query:
 
@@ -113,6 +113,18 @@ The test then sends the same request twice with the original key. Alice ends wit
 mvn -f spring-api/pom.xml -Dtest=LedgerIntegrationTest#rejectedCreditRollsBackBothBalancesReceiptAndDebit test
 ```
 
+## Database migration and upgrade
+
+Flyway manages the schema on both H2 and PostgreSQL. [V1](src/main/resources/db/migration/V1__initial_ledger.sql) creates the original tables and demo accounts; [V2](src/main/resources/db/migration/V2__protect_event_state.sql) rejects invalid retry counters, negative scheduling times and invalid activity rows. Flyway validates applied migration checksums on startup. A second startup applies no migrations and leaves existing balances intact. Add new SQL as a new version instead of editing an applied migration.
+
+### Existing PostgreSQL volume from before Flyway
+
+Do not remove the volume or run V1 over existing tables. Stop the API, back up the database and verify that the existing accounts, transfers, journal, outbox, activity tables and constraints match V1 (older versions may have an unused mutex table). If they differ, resolve the difference before continuing. On an empty database no baseline is needed.
+
+Only for a verified V1-equivalent legacy database with no Flyway history, start once with `SPRING_FLYWAY_BASELINE_ON_MIGRATE=true` and `SPRING_FLYWAY_BASELINE_VERSION=1`. Flyway records V1 as the baseline and applies V2. Stop the API and remove the overrides before the next startup. Automatic baselining and Flyway clean are disabled by default so the application cannot silently adopt an unrelated schema.
+
+The [migration tests](src/test/java/dev/portfolio/ledger/api/SchemaMigrationTest.java) verify fresh setup, no reseeding on restart, explicit adoption of a populated legacy schema and preservation of its transfer and journal records. CI runs them on both database engines. These are simulated data tests; an actual existing volume would still need backup and schema verification.
+
 ## Scope and trade-offs
 
-The default H2 database resets on shutdown. PostgreSQL uses a named volume. Kafka uses a single local container with disposable storage. Use stop and start to retain the container. Removing it can lose unconsumed messages, and replaying old IDs against a fresh database can stall the consumer. This example assumes one relay worker and a shared database. It has no automated schema migrations, broker redundancy, external identity provider or external payment integration. Keep it local and use simulated funds only.
+The default H2 database resets on shutdown. PostgreSQL uses a named volume. Kafka uses a single local container with disposable storage. Use stop and start to retain the container. Removing it can lose unconsumed messages, and replaying old IDs against a fresh database can stall the consumer. This example assumes one relay worker and a shared database. It has no broker redundancy, external identity provider or external payment integration. Keep it local and use simulated funds only.

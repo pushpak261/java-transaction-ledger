@@ -35,6 +35,10 @@ Use `mvn -f spring-api/pom.xml test` for the Spring suite. The [Compose walkthro
 
 The Spring API locks only the two participating accounts in a consistent order. The [concurrency test](spring-api/src/test/java/dev/portfolio/ledger/api/LedgerIntegrationTest.java) keeps one payment transaction open and verifies that an unrelated pair can finish before the first commits. [Read about the locking and retry rules](spring-api/README.md#reproducing-the-concurrency-checks).
 
+## Evolving the database safely
+
+[Versioned Flyway migrations](spring-api/src/main/resources/db/migration/) manage the schema on startup. Tests cover fresh creation, restarting without overwriting balances, and adopting the prior schema without losing recorded transfers. [Migration and upgrade instructions](spring-api/README.md#database-migration-and-upgrade).
+
 ## Standalone Java model
 
 Alice sends Bob ₹12.50. The transfer goes through, but the response never reaches her client. What should happen when it retries?

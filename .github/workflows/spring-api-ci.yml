@@ -38,7 +38,7 @@ jobs:
           docker compose exec -T postgres createdb -U ledger ledger_tests
           SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/ledger_tests \
           SPRING_DATASOURCE_USERNAME=ledger SPRING_DATASOURCE_PASSWORD="$LEDGER_DB_PASSWORD" \
-            mvn -B -Dtest=LedgerIntegrationTest test
+            mvn -B -Dtest=LedgerIntegrationTest,SchemaMigrationTest test
           mvn -B -DskipTests package
           export PAYSTREAM_ALICE_TOKEN="$(openssl rand -hex 32)"
           java -jar target/ledger-api-0.1.0-SNAPSHOT.jar --spring.profiles.active=postgres,kafka > app.log 2>&1 &
