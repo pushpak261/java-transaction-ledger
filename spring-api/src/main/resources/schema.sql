@@ -19,3 +19,22 @@ CREATE TABLE journal_entries (
   delta_minor BIGINT NOT NULL CHECK (delta_minor <> 0),
   PRIMARY KEY (transfer_id, account_id)
 );
+
+-- One TransferPosted notification per committed receipt.
+CREATE TABLE transfer_outbox (
+  transfer_id VARCHAR(36) PRIMARY KEY REFERENCES transfers(transfer_id),
+  state VARCHAR(12) DEFAULT 'PENDING' NOT NULL CHECK (state IN ('PENDING','SENT','DEAD')),
+  failures INT DEFAULT 0 NOT NULL,
+  due_ms BIGINT DEFAULT 0 NOT NULL
+);
+CREATE INDEX outbox_ready ON transfer_outbox(state, due_ms, transfer_id);
+
+-- A separate read model. The primary key doubles as the consumer's deduplication key.
+CREATE TABLE transfer_activity (
+  transfer_id VARCHAR(36) PRIMARY KEY REFERENCES transfers(transfer_id),
+  source_id VARCHAR(64) NOT NULL,
+  target_id VARCHAR(64) NOT NULL,
+  amount_minor BIGINT NOT NULL
+);
+CREATE INDEX activity_source ON transfer_activity(source_id);
+CREATE INDEX activity_target ON transfer_activity(target_id);

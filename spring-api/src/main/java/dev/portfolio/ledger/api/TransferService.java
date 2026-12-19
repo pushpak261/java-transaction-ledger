@@ -60,6 +60,7 @@ public class TransferService {
         db.update("INSERT INTO transfers VALUES (?, ?, ?, ?, ?)", key, id, request.source(), request.target(), amount);
         db.update("INSERT INTO journal_entries VALUES (?, ?, ?)", id, request.source(), -amount);
         db.update("INSERT INTO journal_entries VALUES (?, ?, ?)", id, request.target(), amount);
+        db.update("INSERT INTO transfer_outbox (transfer_id) VALUES (?)", id);
         return new Receipt(id, request.source(), request.target(), amount);
     }
 

@@ -14,15 +14,20 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest
+@SpringBootTest(properties = "ledger.worker=false")
 @AutoConfigureMockMvc
 class LedgerIntegrationTest {
     @Autowired MockMvc mvc;
     @Autowired TransferService service;
     @Autowired JdbcTemplate db;
 
+    @Autowired EventRelay relay;
+    @Autowired ActivityProjection projection;
+
     @BeforeEach
     void reset() {
+        db.update("DELETE FROM transfer_activity");
+        db.update("DELETE FROM transfer_outbox");
         db.update("DELETE FROM journal_entries");
         db.update("DELETE FROM transfers");
         db.update("UPDATE accounts SET balance_minor = 10000 WHERE account_id = 'alice'");
@@ -57,6 +62,51 @@ class LedgerIntegrationTest {
         assertEquals(receipt, service.transfer("retry-after-rollback", request(375)));
         assertEquals(9625L, service.balance("alice"));
         assertEquals(2875L, service.balance("bob"));
+        assertJournal(2);
+    }
+
+    @Test
+    void outboxFailureRollsBackPostedTransfer() {
+        db.execute("ALTER TABLE transfer_outbox ADD CONSTRAINT block_event CHECK (state <> 'PENDING')");
+        try {
+            assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+                    () -> service.transfer("blocked", request(200)));
+            assertEquals(10000L, service.balance("alice"));
+            assertEquals(2500L, service.balance("bob"));
+            assertJournal(0);
+            assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM transfers", Integer.class).intValue());
+        } finally {
+            db.execute("ALTER TABLE transfer_outbox DROP CONSTRAINT block_event");
+        }
+    }
+
+    @Test
+    void lostAcknowledgementDoesNotDoubleCountActivity() throws Exception {
+        var receipt = service.transfer("lost", request(225));
+        assertEquals(receipt, service.transfer("lost", request(225)));
+        assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM transfer_outbox", Integer.class).intValue());
+        relay.drain(0, id -> {
+            projection.accept(id);
+            throw new IllegalStateException("Lost ack");
+        });
+        relay.drain(999, id -> fail("Retried too early"));
+        relay.drain(1000, projection::accept);
+        assertEquals("SENT", db.queryForObject("SELECT state FROM transfer_outbox", String.class));
+        mvc.perform(get("/api/v1/accounts/alice/activity")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.transferCount").value(1)).andExpect(jsonPath("$.sentMinor").value(225));
+        mvc.perform(get("/api/v1/accounts/bob/activity")).andExpect(jsonPath("$.receivedMinor").value(225));
+        assertJournal(2);
+    }
+
+    @Test
+    void repeatedFailureParksEventWithoutReversingTransfer() {
+        service.transfer("offline", request(100));
+        for (long now : new long[]{0, 1000, 3000, 7000, 15000}) {
+            relay.drain(now, id -> { throw new IllegalStateException("Broker offline"); });
+        }
+        relay.drain(60000, id -> fail("Dead event should stay parked"));
+        assertEquals("DEAD", db.queryForObject("SELECT state FROM transfer_outbox", String.class));
+        assertEquals(9900L, service.balance("alice"));
         assertJournal(2);
     }
 
