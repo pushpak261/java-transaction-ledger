@@ -1,6 +1,12 @@
 # PayStream
 
-A Java 21 payment simulation with a Spring Boot REST API, PostgreSQL and Kafka. A transfer updates balances immediately. An asynchronous worker builds account activity from committed transfers, so a slow broker can delay reporting without blocking the next payment.
+**Event-driven payment simulator built with Java 21, Spring Boot, PostgreSQL and Apache Kafka**
+
+PayStream handles retries in two places. If a client resends a transfer after a timeout, the API returns the original receipt. If Kafka delivers the same event twice, the consumer records a single activity entry.
+
+The [end-to-end test](https://github.com/pushpak261/java-transaction-ledger/actions/runs/50427158486) submits a ₹12.50 transfer twice against PostgreSQL and Kafka and checks for one transfer totaling ₹12.50. [Run it locally](spring-api/README.md#postgresql-and-kafka) with Docker Compose.
+
+The API writes balances, journal entries, the receipt and a pending event in one database transaction. A background worker publishes the event after commit. During a broker outage, the balance stays current while the activity report can lag.
 
 [Run the API](spring-api/README.md) · [Outbox relay](spring-api/src/main/java/dev/portfolio/ledger/api/EventRelay.java) · [Consumer](spring-api/src/main/java/dev/portfolio/ledger/api/ActivityProjection.java) · [Integration tests](spring-api/src/test/java/dev/portfolio/ledger/api/LedgerIntegrationTest.java) · [CI results](https://github.com/pushpak261/java-transaction-ledger/actions/workflows/spring-api-ci.yml)
 
